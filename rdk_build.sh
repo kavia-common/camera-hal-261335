@@ -56,6 +56,7 @@ export FSROOT_PATH=$RDK_FSROOT_PATH
 #cross compiler
 export CC=${SOURCETOOLCHAIN}gcc
 export CXX=${SOURCETOOLCHAIN}g++
+export STRIP=${RDK_TOOLCHAIN_PATH}/arm-linux-gnueabihf/bin/arm-linux-gnueabihf-strip
 
 if [ "$XCAM_MODEL" == "SCHC2" ] || [ "$XCAM_MODEL" == "XHB1" ] || [ "$XCAM_MODEL" == "XHC3" ]; then
     echo "Enable xStreamer by default for xCam2 and DBC"
@@ -126,6 +127,9 @@ export SYSAPPS_PATH=${RDK_PROJECT_ROOT_PATH}/sysapps
 
 function configure()
 {
+    cd $RDK_SOURCE_PATH
+    cmake . -DRDK_PROJECT_ROOT_PATH=${RDK_PROJECT_ROOT_PATH} -DSOC_VERSION=arch_s3l -DARCH=armv7-a-hf -DINCLUDE_DIR_PATH=${RDK_FSROOT_PATH}/usr/include -DLIB_PATH=${RDK_FSROOT_PATH}/usr/lib -DSTRIP=${STRIP} -DPLATFORM_BREAKPAD_BINARY=${PLATFORM_BREAKPAD_BINARY} -DPLATFORM_SYMBOL_PATH=${PLATFORM_SYMBOL_PATH} -DCMAKE_C_COMPILER=${RDK_TOOLCHAIN_PATH}/bin/arm-linux-gnueabihf-gcc -DCMAKE_CXX_COMPILER=${RDK_TOOLCHAIN_PATH}/bin/arm-linux-gnueabihf-g++
+
     true
 }
 
@@ -198,14 +202,16 @@ function build()
     echo
 
     set -e
-    cd $RDK_SOURCE_PATH/streamer/soc
+
+    cd $RDK_SOURCE_PATH
     make
-    install
+
+    cd $RDK_SOURCE_PATH/streamer/soc
+    cmake --build . --target install_symbols
 
     #Building audio module
     cd $RDK_SOURCE_PATH/streamer/xaudio
-    make
-    install
+    cmake --build . --target install_symbols
 
     if [ "$XCAM_MODEL" == "XHB1" ]; then
         cd $RDK_SOURCE_PATH/sensor/soc
@@ -249,23 +255,20 @@ function build()
         	echo "SmartRC is enabled in $XCAM_MODEL, Make smartrc binary"
         	cd $RDK_SOURCE_PATH/streamer/soc/smartrc
         	make
-        	install
+                cmake --build . --target install_symbols
+                install
     	fi
     fi
 
     #Buildind xStreamer module
     cd $RDK_SOURCE_PATH/streamer/xBroker/xProducer/
-    make
-    install
+    cmake --build . --target install_symbols
 
     #Building (consumer)
     cd $RDK_SOURCE_PATH/streamer/xBroker/xConsumer/
-    make
-    install
+    cmake --build . --target install_symbols
 
-    #Building (sample test application)
-    cd $RDK_SOURCE_PATH/streamer/xBroker/xConsumer/sample
-    make
+    cd $RDK_SOURCE_PATH
     install
 
     echo " xStreamer installed succesfully"
@@ -283,7 +286,37 @@ function install()
     echo "Start Streamerhal Installation"
 
     cd $RDK_SOURCE_PATH
-    if [ -f "streamer//bin/libstreamerhal.so" ]; then
+
+    if [ ! -d ${FSROOT_PATH}/usr/include/streamer ]; then
+        mkdir -p ${FSROOT_PATH}/usr/include/streamer
+    fi
+
+    if [ -f "streamer/xBroker/xStreamerAgent.h" ]; then
+       cp streamer/xBroker/xStreamerAgent.h $FSROOT_PATH/usr/include/streamer
+    fi
+
+    if [ -f "streamer/stream_hal_api.h" ]; then
+       cp streamer/stream_hal_api.h $FSROOT_PATH/usr/include/streamer
+    fi
+
+    if [ -f "streamer/xBroker/xProducer/include/xStreamerProducer.h" ]; then
+       cp streamer/xBroker/xProducer/include/xStreamerProducer.h $FSROOT_PATH/usr/include/streamer
+    fi
+
+    if [ -f "streamer/xBroker/xConsumer/xStreamerConsumer.h" ]; then
+       cp streamer/xBroker/xConsumer/xStreamerConsumer.h $FSROOT_PATH/usr/include/streamer
+    fi
+
+    if [ -f "streamer/xaudio/xaudioapi.h" ]; then
+       cp streamer/xaudio/xaudioapi.h $FSROOT_PATH/usr/include/streamer
+    fi
+
+    if [ -f "streamer/soc/bin/libstreamerhal.so" ]; then
+       cp -R streamer/soc/bin/libstreamerhal.so.0.0 $PROJ_INSTALL/usr/lib
+       ln -sf libstreamerhal.so.0.0 $PROJ_INSTALL/usr/lib/libstreamerhal.so
+    fi
+
+    if [ -f "streamer/soc/bin/libstreamerhal.so" ]; then
        cp -R streamer/soc/bin/libstreamerhal.so $FSROOT_PATH/usr/lib
     fi
 
@@ -293,6 +326,14 @@ function install()
 
     if [ -f "streamer/xBroker/xProducer/lib/libstreamerproducer.so" ]; then
        cp -rf streamer/xBroker/xProducer/lib/libstreamerproducer.so* ${PROJ_ROOT}/vendor/img/fs/shadow_root/usr/lib/
+    fi
+
+    if [ -f "streamer/xBroker/xConsumer/lib/libstreamerconsumer.so" ]; then
+       cp -rf streamer/xBroker/xConsumer/lib/libstreamerconsumer.so* ${PROJ_ROOT}/vendor/img/fs/shadow_root/usr/lib/
+    fi
+
+    if [ -f "streamer/xBroker/xConsumer/sample/xstream_test" ]; then
+       cp -rf streamer/xBroker/xConsumer/sample/xstream_test ${PROJ_ROOT}/vendor/img/fs/shadow_root/usr/local/bin
     fi
 
     if [ -f "streamer/soc/img/xfinity_logo.bmp" ]; then
